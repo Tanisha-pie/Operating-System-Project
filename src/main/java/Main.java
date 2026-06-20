@@ -1,6 +1,7 @@
 import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -20,8 +21,23 @@ public class Main {
             String input = scanner.nextLine();
             if (input.trim().isEmpty()) continue;
             
-            // Tokenize input instead of splitting by whitespace
             List<String> commandParts = tokenize(input);
+            if (commandParts.isEmpty()) continue;
+
+            // Parse for Output Redirection
+            String outputFile = null;
+            for (int i = 0; i < commandParts.size(); i++) {
+                String token = commandParts.get(i);
+                if (token.equals(">") || token.equals("1>")) {
+                    if (i + 1 < commandParts.size()) {
+                        outputFile = commandParts.get(i + 1);
+                        commandParts.remove(i); // remove ">"
+                        commandParts.remove(i); // remove the file name
+                        break;
+                    }
+                }
+            }
+
             if (commandParts.isEmpty()) continue;
             
             String command = commandParts.get(0);
@@ -36,9 +52,9 @@ public class Main {
             if (command.equals("exit")) {
                 System.exit(0);
             } else if (command.equals("echo")) {
-                System.out.println(arguments);
+                printStandardOutput(arguments, outputFile, currentDirectory);
             } else if (command.equals("pwd")) {
-                System.out.println(currentDirectory.toString());
+                printStandardOutput(currentDirectory.toString(), outputFile, currentDirectory);
             } else if (command.equals("cd")) {
                 // Tilde Expansion
                 if (arguments.startsWith("~")) {
@@ -63,19 +79,38 @@ public class Main {
                 }
             } else if (command.equals("type")) {
                 if (builtins.contains(arguments)) {
-                    System.out.println(arguments + " is a shell builtin");
+                    printStandardOutput(arguments + " is a shell builtin", outputFile, currentDirectory);
                 } else {
                     String execPath = findExecutable(arguments);
                     if (execPath != null) {
-                        System.out.println(arguments + " is " + execPath);
+                        printStandardOutput(arguments + " is " + execPath, outputFile, currentDirectory);
                     } else {
                         System.out.println(arguments + ": not found");
                     }
                 }
             } else {
                 // External Command Execution receives the tokens directly
-                executeExternalCommand(commandParts, currentDirectory);
+                executeExternalCommand(commandParts, currentDirectory, outputFile);
             }
+        }
+    }
+
+    private static void printStandardOutput(String output, String outputFile, Path currentDirectory) {
+        if (outputFile != null) {
+            Path outPath = Path.of(outputFile);
+            if (!outPath.isAbsolute()) {
+                outPath = currentDirectory.resolve(outputFile).normalize();
+            }
+            try {
+                if (outPath.getParent() != null) {
+                    Files.createDirectories(outPath.getParent());
+                }
+                Files.writeString(outPath, output + "\n", StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
+            } catch (Exception e) {
+                System.out.println("Error writing to file: " + e.getMessage());
+            }
+        } else {
+            System.out.println(output);
         }
     }
 
@@ -119,7 +154,7 @@ public class Main {
             }
         }
         
-        // Append a trailing backslash if it was the last character
+        // Append trailing backslashes if they were the last character
         if (escapingOutsideQuotes || escapingInsideDoubleQuotes) {
             currentToken.append('\\');
         }
@@ -132,14 +167,29 @@ public class Main {
         return tokens;
     }
 
-    private static void executeExternalCommand(List<String> commandParts, Path currentDirectory) {
+    private static void executeExternalCommand(List<String> commandParts, Path currentDirectory, String outputFile) {
         String commandName = commandParts.get(0);
         String execPath = findExecutable(commandName);
         if (execPath != null) {
             try {
                 ProcessBuilder processBuilder = new ProcessBuilder(commandParts);
                 processBuilder.directory(currentDirectory.toFile());
-                processBuilder.inheritIO();
+                
+                if (outputFile != null) {
+                    Path outPath = Path.of(outputFile);
+                    if (!outPath.isAbsolute()) {
+                        outPath = currentDirectory.resolve(outputFile).normalize();
+                    }
+                    if (outPath.getParent() != null) {
+                        Files.createDirectories(outPath.getParent());
+                    }
+                    processBuilder.redirectOutput(outPath.toFile());
+                    // Keep stderr pointing to the terminal
+                    processBuilder.redirectError(ProcessBuilder.Redirect.INHERIT);
+                } else {
+                    processBuilder.inheritIO();
+                }
+                
                 Process process = processBuilder.start();
                 process.waitFor();
             } catch (Exception e) {
