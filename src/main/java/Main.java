@@ -26,7 +26,7 @@ public class Main {
     }
 
     public static void main(String[] args) throws Exception {
-        Set<String> builtins = Set.of("echo", "exit", "type", "pwd", "cd");
+        Set<String> builtins = Set.of("echo", "exit", "type", "pwd", "cd", "jobs");
         Path currentDirectory = Path.of("").toAbsolutePath();
         
         Scanner scanner = new Scanner(System.in);
@@ -67,6 +67,8 @@ public class Main {
             } else if (command.equals("pwd")) {
                 printStandardOutput(currentDirectory.toString(), redirInfo.stdoutFile, redirInfo.appendStdout, currentDirectory);
                 if (redirInfo.stderrFile != null) createEmptyFile(redirInfo.stderrFile, redirInfo.appendStderr, currentDirectory);
+            } else if (command.equals("jobs")) {
+                // Do nothing for now
             } else if (command.equals("cd")) {
                 // Tilde Expansion
                 if (arguments.startsWith("~")) {
