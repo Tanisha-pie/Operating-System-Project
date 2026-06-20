@@ -1,6 +1,7 @@
 import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Scanner;
@@ -19,10 +20,17 @@ public class Main {
             String input = scanner.nextLine();
             if (input.trim().isEmpty()) continue;
             
-            // Basic Parsing: Separate the command from its arguments
-            String[] parts = input.split(" ", 2);
-            String command = parts[0];
-            String arguments = parts.length > 1 ? parts[1] : "";
+            // Tokenize input instead of splitting by whitespace
+            List<String> commandParts = tokenize(input);
+            if (commandParts.isEmpty()) continue;
+            
+            String command = commandParts.get(0);
+            
+            // Reconstruct arguments string for builtins that expect a single string
+            String arguments = "";
+            if (commandParts.size() > 1) {
+                arguments = String.join(" ", commandParts.subList(1, commandParts.size()));
+            }
 
             // Routing
             if (command.equals("exit")) {
@@ -45,7 +53,6 @@ public class Main {
                 if (targetPath.isAbsolute()) {
                     resolvedPath = targetPath.normalize();
                 } else {
-                    // Attach the relative path to our state and collapse any "." or ".."
                     resolvedPath = currentDirectory.resolve(targetPath).normalize();
                 }
 
@@ -66,11 +73,39 @@ public class Main {
                     }
                 }
             } else {
-                // External Command Execution
-                List<String> commandParts = Arrays.asList(input.split("\\s+"));
+                // External Command Execution receives the tokens directly
                 executeExternalCommand(commandParts, currentDirectory);
             }
         }
+    }
+
+    private static List<String> tokenize(String input) {
+        List<String> tokens = new ArrayList<>();
+        StringBuilder currentToken = new StringBuilder();
+        boolean inSingleQuotes = false;
+        
+        for (int i = 0; i < input.length(); i++) {
+            char c = input.charAt(i);
+            
+            if (c == '\'') {
+                inSingleQuotes = !inSingleQuotes;
+                // Quote characters themselves are consumed and NOT appended
+            } else if (Character.isWhitespace(c) && !inSingleQuotes) {
+                if (currentToken.length() > 0) {
+                    tokens.add(currentToken.toString());
+                    currentToken.setLength(0); // clear the builder
+                }
+            } else {
+                currentToken.append(c);
+            }
+        }
+        
+        // Add the final token if it exists
+        if (currentToken.length() > 0) {
+            tokens.add(currentToken.toString());
+        }
+        
+        return tokens;
     }
 
     private static void executeExternalCommand(List<String> commandParts, Path currentDirectory) {
@@ -79,7 +114,6 @@ public class Main {
         if (execPath != null) {
             try {
                 ProcessBuilder processBuilder = new ProcessBuilder(commandParts);
-                // Ensure the external process runs in the shell's current working directory
                 processBuilder.directory(currentDirectory.toFile());
                 processBuilder.inheritIO();
                 Process process = processBuilder.start();
@@ -97,7 +131,6 @@ public class Main {
         if (pathEnv == null) {
             return null;
         }
-        // Split using the OS-specific path separator
         String[] directories = pathEnv.split(File.pathSeparator);
         for (String dir : directories) {
             Path path = Path.of(dir, commandName);
