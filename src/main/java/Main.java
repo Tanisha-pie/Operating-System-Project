@@ -111,17 +111,13 @@ public class Main {
                     }
 
                     String status;
-                    String displayCmd = job.commandLine;
                     if (job.process.isAlive()) {
                         status = "Running";
                     } else {
                         status = "Done";
                         job.doneDisplayed = true;
-                        if (displayCmd.endsWith("&")) {
-                            displayCmd = displayCmd.substring(0, displayCmd.lastIndexOf('&')).trim();
-                        }
                     }
-                    System.out.printf("[%d]%c  %-24s%s%n", job.jobId, marker, status, displayCmd);
+                    System.out.printf("[%d]%c  %-24s%s%n", job.jobId, marker, status, displayCommand(job));
                 }
 
                 jobs.removeIf(job -> !job.process.isAlive() && job.doneDisplayed);
@@ -398,5 +394,17 @@ public class Main {
             }
         }
         return null;
+    }
+
+    private static String displayCommand(Job job) {
+        if (job.process.isAlive()) {
+            return job.commandLine;
+        } else {
+            String cmd = job.commandLine;
+            if (cmd.endsWith("&")) {
+                cmd = cmd.substring(0, cmd.lastIndexOf('&')).trim();
+            }
+            return cmd;
+        }
     }
 }
