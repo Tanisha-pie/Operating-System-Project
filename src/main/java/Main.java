@@ -331,14 +331,11 @@ public class Main {
         try {
             ProcessBuilder leftPB = new ProcessBuilder(leftTokens);
             leftPB.directory(currentDirectory.toFile());
-            leftPB.redirectError(ProcessBuilder.Redirect.INHERIT);
             
             Process leftProcess = leftPB.start();
 
             ProcessBuilder rightPB = new ProcessBuilder(rightTokens);
             rightPB.directory(currentDirectory.toFile());
-            rightPB.redirectError(ProcessBuilder.Redirect.INHERIT);
-            rightPB.redirectOutput(ProcessBuilder.Redirect.INHERIT);
             
             Process rightProcess = rightPB.start();
 
@@ -348,14 +345,39 @@ public class Main {
                     java.io.OutputStream out = rightProcess.getOutputStream()
                 ) {
                     in.transferTo(out);
+                    out.flush();
                 } catch (java.io.IOException ignored) {}
             });
             pipeThread.start();
 
+            Thread outThread = new Thread(() -> {
+                try (java.io.InputStream in = rightProcess.getInputStream()) {
+                    in.transferTo(System.out);
+                    System.out.flush();
+                } catch (java.io.IOException ignored) {}
+            });
+            outThread.start();
+
+            Thread rightErrThread = new Thread(() -> {
+                try (java.io.InputStream in = rightProcess.getErrorStream()) {
+                    in.transferTo(System.err);
+                    System.err.flush();
+                } catch (java.io.IOException ignored) {}
+            });
+            rightErrThread.start();
+
+            Thread leftErrThread = new Thread(() -> {
+                try (java.io.InputStream in = leftProcess.getErrorStream()) {
+                    in.transferTo(System.err);
+                    System.err.flush();
+                } catch (java.io.IOException ignored) {}
+            });
+            leftErrThread.start();
+
             leftProcess.waitFor();
-            rightProcess.getOutputStream().close();
             pipeThread.join();
             rightProcess.waitFor();
+            outThread.join();
         } catch (Exception e) {
             // Ignore gracefully
         }
