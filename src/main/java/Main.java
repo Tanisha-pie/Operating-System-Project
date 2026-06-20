@@ -29,11 +29,13 @@ public class Main {
         int jobId;
         Process process;
         List<String> commandTokens;
+        String commandLine;
 
-        Job(int jobId, Process process, List<String> commandTokens) {
+        Job(int jobId, Process process, List<String> commandTokens, String commandLine) {
             this.jobId = jobId;
             this.process = process;
             this.commandTokens = commandTokens;
+            this.commandLine = commandLine;
         }
     }
 
@@ -59,9 +61,7 @@ public class Main {
             RedirectionInfo redirInfo = extractRedirection(initialTokens);
             List<String> commandParts = redirInfo.commandTokens;
 
-            if (commandParts.isEmpty()) {
-                continue;
-            }
+            if (commandParts.isEmpty()) continue;
 
             // Parse for Background Execution
             boolean background = false;
@@ -92,7 +92,11 @@ public class Main {
                 printStandardOutput(currentDirectory.toString(), redirInfo.stdoutFile, redirInfo.appendStdout, currentDirectory);
                 if (redirInfo.stderrFile != null) createEmptyFile(redirInfo.stderrFile, redirInfo.appendStderr, currentDirectory);
             } else if (command.equals("jobs")) {
-                // Do nothing for now
+                for (Job job : jobs) {
+                    if (job.process.isAlive()) {
+                        System.out.println("[" + job.jobId + "]+  " + String.format("%-24s", "Running") + job.commandLine);
+                    }
+                }
             } else if (command.equals("cd")) {
                 // Tilde Expansion
                 if (arguments.startsWith("~")) {
@@ -131,8 +135,8 @@ public class Main {
                 }
                 if (redirInfo.stderrFile != null) createEmptyFile(redirInfo.stderrFile, redirInfo.appendStderr, currentDirectory);
             } else {
-                // External Command Execution
-                executeExternalCommand(commandParts, currentDirectory, redirInfo, background);
+                // External Command Execution receives the original raw input string to save to the job list
+                executeExternalCommand(commandParts, currentDirectory, redirInfo, background, input);
             }
         }
     }
@@ -295,7 +299,7 @@ public class Main {
         return tokens;
     }
 
-    private static void executeExternalCommand(List<String> commandParts, Path currentDirectory, RedirectionInfo redirInfo, boolean background) {
+    private static void executeExternalCommand(List<String> commandParts, Path currentDirectory, RedirectionInfo redirInfo, boolean background, String originalInput) {
         String commandName = commandParts.get(0);
         String execPath = findExecutable(commandName);
         if (execPath != null) {
@@ -340,7 +344,7 @@ public class Main {
                 
                 if (background) {
                     int jobId = nextJobId++;
-                    jobs.add(new Job(jobId, process, new ArrayList<>(commandParts)));
+                    jobs.add(new Job(jobId, process, new ArrayList<>(commandParts), originalInput));
                     System.out.println("[" + jobId + "] " + process.pid());
                 } else {
                     process.waitFor();
