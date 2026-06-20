@@ -48,7 +48,7 @@ public class Main {
         
         Scanner scanner = new Scanner(System.in);
         while (true) {
-            reapCompletedJobs();
+            printAndReapJobs(false);
             
             System.out.print("$ ");
             System.out.flush();
@@ -94,8 +94,7 @@ public class Main {
                 printStandardOutput(currentDirectory.toString(), redirInfo.stdoutFile, redirInfo.appendStdout, currentDirectory);
                 if (redirInfo.stderrFile != null) createEmptyFile(redirInfo.stderrFile, redirInfo.appendStderr, currentDirectory);
             } else if (command.equals("jobs")) {
-                reapCompletedJobs();
-                showRunningJobs();
+                printAndReapJobs(true);
             } else if (command.equals("cd")) {
                 // Tilde Expansion
                 if (arguments.startsWith("~")) {
@@ -140,40 +139,30 @@ public class Main {
         }
     }
 
-    private static void reapCompletedJobs() {
+    private static void printAndReapJobs(boolean printRunning) {
         List<Job> completedJobs = jobs.stream()
                 .filter(job -> !job.process.isAlive())
                 .collect(java.util.stream.Collectors.toList());
 
-        if (completedJobs.isEmpty()) return;
+        if (!printRunning && completedJobs.isEmpty()) return;
 
         List<Job> displayJobs = new ArrayList<>(jobs);
         Job currentJob = displayJobs.isEmpty() ? null : displayJobs.get(displayJobs.size() - 1);
         Job previousJob = displayJobs.size() > 1 ? displayJobs.get(displayJobs.size() - 2) : null;
 
-        for (Job job : completedJobs) {
+        for (Job job : displayJobs) {
             char marker = ' ';
             if (job == currentJob) marker = '+';
             else if (job == previousJob) marker = '-';
 
-            System.out.printf("[%d]%c  %-24s%s%n", job.jobId, marker, "Done", formatDoneCommand(job));
+            if (!job.process.isAlive()) {
+                System.out.printf("[%d]%c  %-24s%s%n", job.jobId, marker, "Done", formatDoneCommand(job));
+            } else if (printRunning) {
+                System.out.printf("[%d]%c  %-24s%s%n", job.jobId, marker, "Running", job.commandLine);
+            }
         }
 
         jobs.removeAll(completedJobs);
-    }
-
-    private static void showRunningJobs() {
-        List<Job> runningJobs = new ArrayList<>(jobs);
-        Job currentJob = runningJobs.isEmpty() ? null : runningJobs.get(runningJobs.size() - 1);
-        Job previousJob = runningJobs.size() > 1 ? runningJobs.get(runningJobs.size() - 2) : null;
-
-        for (Job job : runningJobs) {
-            char marker = ' ';
-            if (job == currentJob) marker = '+';
-            else if (job == previousJob) marker = '-';
-
-            System.out.printf("[%d]%c  %-24s%s%n", job.jobId, marker, "Running", job.commandLine);
-        }
     }
 
     private static String formatDoneCommand(Job job) {
