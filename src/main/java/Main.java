@@ -32,9 +32,16 @@ public class Main {
             } else if (command.equals("pwd")) {
                 System.out.println(currentDirectory.toString());
             } else if (command.equals("cd")) {
-                Path newPath = Path.of(arguments);
-                if (Files.exists(newPath) && Files.isDirectory(newPath)) {
-                    currentDirectory = newPath;
+                Path targetPath = Path.of(arguments);
+                Path resolvedPath;
+                if (targetPath.isAbsolute()) {
+                    resolvedPath = targetPath.normalize();
+                } else {
+                    resolvedPath = currentDirectory.resolve(targetPath).normalize();
+                }
+
+                if (Files.exists(resolvedPath) && Files.isDirectory(resolvedPath)) {
+                    currentDirectory = resolvedPath;
                 } else {
                     System.out.println("cd: " + arguments + ": No such file or directory");
                 }
