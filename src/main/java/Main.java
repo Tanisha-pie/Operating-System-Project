@@ -32,11 +32,20 @@ public class Main {
             } else if (command.equals("pwd")) {
                 System.out.println(currentDirectory.toString());
             } else if (command.equals("cd")) {
+                // Tilde Expansion
+                if (arguments.startsWith("~")) {
+                    String homeDir = System.getenv("HOME");
+                    if (homeDir != null) {
+                        arguments = homeDir + arguments.substring(1);
+                    }
+                }
+
                 Path targetPath = Path.of(arguments);
                 Path resolvedPath;
                 if (targetPath.isAbsolute()) {
                     resolvedPath = targetPath.normalize();
                 } else {
+                    // Attach the relative path to our state and collapse any "." or ".."
                     resolvedPath = currentDirectory.resolve(targetPath).normalize();
                 }
 
