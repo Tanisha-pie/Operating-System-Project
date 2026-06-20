@@ -8,7 +8,12 @@ public class Main {
             System.out.flush();
             if (!scanner.hasNextLine()) break;
             String input = scanner.nextLine();
-            System.out.println(input + ": command not found");
+            
+            if (input.equals("exit") || input.startsWith("exit ")) {
+                System.exit(0);
+            } else {
+                System.out.println(input + ": command not found");
+            }
         }
     }
 }
