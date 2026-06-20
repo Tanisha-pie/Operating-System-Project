@@ -92,10 +92,22 @@ public class Main {
                 printStandardOutput(currentDirectory.toString(), redirInfo.stdoutFile, redirInfo.appendStdout, currentDirectory);
                 if (redirInfo.stderrFile != null) createEmptyFile(redirInfo.stderrFile, redirInfo.appendStderr, currentDirectory);
             } else if (command.equals("jobs")) {
-                for (Job job : jobs) {
-                    if (job.process.isAlive()) {
-                        System.out.println("[" + job.jobId + "]+  " + String.format("%-24s", "Running") + job.commandLine);
+                java.util.List<Job> runningJobs = jobs.stream()
+                        .filter(job -> job.process.isAlive())
+                        .sorted(java.util.Comparator.comparingInt(job -> job.jobId))
+                        .collect(java.util.stream.Collectors.toList());
+                        
+                Job currentJob = runningJobs.isEmpty() ? null : runningJobs.get(runningJobs.size() - 1);
+                Job previousJob = runningJobs.size() > 1 ? runningJobs.get(runningJobs.size() - 2) : null;
+                
+                for (Job job : runningJobs) {
+                    char marker = ' ';
+                    if (job == currentJob) {
+                        marker = '+';
+                    } else if (job == previousJob) {
+                        marker = '-';
                     }
+                    System.out.printf("[%d]%c  %-24s%s%n", job.jobId, marker, "Running", job.commandLine);
                 }
             } else if (command.equals("cd")) {
                 // Tilde Expansion
