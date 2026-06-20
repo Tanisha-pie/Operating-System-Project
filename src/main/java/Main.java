@@ -8,7 +8,7 @@ import java.util.Set;
 
 public class Main {
     public static void main(String[] args) throws Exception {
-        Set<String> builtins = Set.of("echo", "exit", "type");
+        Set<String> builtins = Set.of("echo", "exit", "type", "pwd");
         Scanner scanner = new Scanner(System.in);
         while (true) {
             System.out.print("$ ");
@@ -27,6 +27,8 @@ public class Main {
                 System.exit(0);
             } else if (command.equals("echo")) {
                 System.out.println(arguments);
+            } else if (command.equals("pwd")) {
+                System.out.println(Path.of("").toAbsolutePath().toString());
             } else if (command.equals("type")) {
                 if (builtins.contains(arguments)) {
                     System.out.println(arguments + " is a shell builtin");
