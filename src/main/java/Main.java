@@ -1,6 +1,8 @@
 import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
+import java.util.List;
 import java.util.Scanner;
 import java.util.Set;
 
@@ -13,6 +15,7 @@ public class Main {
             System.out.flush();
             if (!scanner.hasNextLine()) break;
             String input = scanner.nextLine();
+            if (input.trim().isEmpty()) continue;
             
             // Basic Parsing: Separate the command from its arguments
             String[] parts = input.split(" ", 2);
@@ -36,8 +39,28 @@ public class Main {
                     }
                 }
             } else {
-                System.out.println(input + ": command not found");
+                // External Command Execution
+                List<String> commandParts = Arrays.asList(input.split("\\s+"));
+                executeExternalCommand(commandParts);
             }
+        }
+    }
+
+    private static void executeExternalCommand(List<String> commandParts) {
+        String commandName = commandParts.get(0);
+        String execPath = findExecutable(commandName);
+        if (execPath != null) {
+            try {
+                commandParts.set(0, execPath);
+                ProcessBuilder processBuilder = new ProcessBuilder(commandParts);
+                processBuilder.inheritIO();
+                Process process = processBuilder.start();
+                process.waitFor();
+            } catch (Exception e) {
+                // Ignore gracefully
+            }
+        } else {
+            System.out.println(commandName + ": command not found");
         }
     }
 
@@ -46,6 +69,7 @@ public class Main {
         if (pathEnv == null) {
             return null;
         }
+        // Split using the OS-specific path separator
         String[] directories = pathEnv.split(File.pathSeparator);
         for (String dir : directories) {
             Path path = Path.of(dir, commandName);
