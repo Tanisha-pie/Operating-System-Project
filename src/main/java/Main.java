@@ -51,13 +51,12 @@ public class Main {
         String execPath = findExecutable(commandName);
         if (execPath != null) {
             try {
-                commandParts.set(0, execPath);
                 ProcessBuilder processBuilder = new ProcessBuilder(commandParts);
                 processBuilder.inheritIO();
                 Process process = processBuilder.start();
                 process.waitFor();
             } catch (Exception e) {
-                // Ignore gracefully
+                // Safely catch interrupted exceptions or I/O issues so the shell doesn't crash
             }
         } else {
             System.out.println(commandName + ": command not found");
