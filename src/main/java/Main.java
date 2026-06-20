@@ -25,17 +25,24 @@ public class Main {
         }
     }
 
+    enum JobStatus {
+        RUNNING,
+        DONE
+    }
+
     static class Job {
         int jobId;
         Process process;
         List<String> commandTokens;
         String commandLine;
+        JobStatus status;
 
         Job(int jobId, Process process, List<String> commandTokens, String commandLine) {
             this.jobId = jobId;
             this.process = process;
             this.commandTokens = commandTokens;
             this.commandLine = commandLine;
+            this.status = JobStatus.RUNNING;
         }
     }
 
@@ -52,6 +59,7 @@ public class Main {
         
         Scanner scanner = new Scanner(System.in);
         while (true) {
+            refreshJobStatuses();
             printAndReapJobs(false);
             
             System.out.print("$ ");
@@ -98,6 +106,7 @@ public class Main {
                 printStandardOutput(currentDirectory.toString(), redirInfo.stdoutFile, redirInfo.appendStdout, currentDirectory);
                 if (redirInfo.stderrFile != null) createEmptyFile(redirInfo.stderrFile, redirInfo.appendStderr, currentDirectory);
             } else if (command.equals("jobs")) {
+                refreshJobStatuses();
                 printAndReapJobs(true);
             } else if (command.equals("cd")) {
                 // Tilde Expansion
@@ -143,9 +152,19 @@ public class Main {
         }
     }
 
+    private static void refreshJobStatuses() {
+        for (Job job : jobs) {
+            if (!job.process.isAlive()) {
+                job.status = JobStatus.DONE;
+            } else {
+                job.status = JobStatus.RUNNING;
+            }
+        }
+    }
+
     private static void printAndReapJobs(boolean printRunning) {
         List<Job> completedJobs = jobs.stream()
-                .filter(job -> !job.process.isAlive())
+                .filter(job -> job.status == JobStatus.DONE)
                 .collect(java.util.stream.Collectors.toList());
 
         if (!printRunning && completedJobs.isEmpty()) return;
@@ -159,7 +178,7 @@ public class Main {
             if (job == currentJob) marker = '+';
             else if (job == previousJob) marker = '-';
 
-            if (!job.process.isAlive()) {
+            if (job.status == JobStatus.DONE) {
                 System.out.printf("[%d]%c  %-24s%s%n", job.jobId, marker, "Done", formatDoneCommand(job));
             } else if (printRunning) {
                 System.out.printf("[%d]%c  %-24s%s%n", job.jobId, marker, "Running", job.commandLine);
