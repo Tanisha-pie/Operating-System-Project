@@ -83,16 +83,19 @@ public class Main {
         List<String> tokens = new ArrayList<>();
         StringBuilder currentToken = new StringBuilder();
         boolean inSingleQuotes = false;
-        boolean inDoubleQuotes = false;
+        boolean escaping = false;
         
         for (int i = 0; i < input.length(); i++) {
             char c = input.charAt(i);
             
-            if (c == '\'' && !inDoubleQuotes) {
+            if (escaping) {
+                currentToken.append(c);
+                escaping = false;
+            } else if (!inSingleQuotes && c == '\\') {
+                escaping = true;
+            } else if (c == '\'') {
                 inSingleQuotes = !inSingleQuotes;
-            } else if (c == '"' && !inSingleQuotes) {
-                inDoubleQuotes = !inDoubleQuotes;
-            } else if (Character.isWhitespace(c) && !inSingleQuotes && !inDoubleQuotes) {
+            } else if (Character.isWhitespace(c) && !inSingleQuotes) {
                 if (currentToken.length() > 0) {
                     tokens.add(currentToken.toString());
                     currentToken.setLength(0); // clear the builder
@@ -100,6 +103,11 @@ public class Main {
             } else {
                 currentToken.append(c);
             }
+        }
+        
+        // Append a trailing backslash if it was the last character
+        if (escaping) {
+            currentToken.append('\\');
         }
         
         // Add the final token if it exists
