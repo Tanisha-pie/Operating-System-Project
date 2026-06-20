@@ -8,7 +8,9 @@ import java.util.Set;
 
 public class Main {
     public static void main(String[] args) throws Exception {
-        Set<String> builtins = Set.of("echo", "exit", "type", "pwd");
+        Set<String> builtins = Set.of("echo", "exit", "type", "pwd", "cd");
+        Path currentDirectory = Path.of("").toAbsolutePath();
+        
         Scanner scanner = new Scanner(System.in);
         while (true) {
             System.out.print("$ ");
@@ -28,7 +30,14 @@ public class Main {
             } else if (command.equals("echo")) {
                 System.out.println(arguments);
             } else if (command.equals("pwd")) {
-                System.out.println(Path.of("").toAbsolutePath().toString());
+                System.out.println(currentDirectory.toString());
+            } else if (command.equals("cd")) {
+                Path newPath = Path.of(arguments);
+                if (Files.exists(newPath) && Files.isDirectory(newPath)) {
+                    currentDirectory = newPath;
+                } else {
+                    System.out.println("cd: " + arguments + ": No such file or directory");
+                }
             } else if (command.equals("type")) {
                 if (builtins.contains(arguments)) {
                     System.out.println(arguments + " is a shell builtin");
@@ -43,17 +52,19 @@ public class Main {
             } else {
                 // External Command Execution
                 List<String> commandParts = Arrays.asList(input.split("\\s+"));
-                executeExternalCommand(commandParts);
+                executeExternalCommand(commandParts, currentDirectory);
             }
         }
     }
 
-    private static void executeExternalCommand(List<String> commandParts) {
+    private static void executeExternalCommand(List<String> commandParts, Path currentDirectory) {
         String commandName = commandParts.get(0);
         String execPath = findExecutable(commandName);
         if (execPath != null) {
             try {
                 ProcessBuilder processBuilder = new ProcessBuilder(commandParts);
+                // Ensure the external process runs in the shell's current working directory
+                processBuilder.directory(currentDirectory.toFile());
                 processBuilder.inheritIO();
                 Process process = processBuilder.start();
                 process.waitFor();
