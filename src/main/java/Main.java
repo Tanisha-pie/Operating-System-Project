@@ -71,6 +71,14 @@ public class Main {
             List<String> initialTokens = tokenize(input);
             if (initialTokens.isEmpty()) continue;
 
+            int pipeIndex = initialTokens.indexOf("|");
+            if (pipeIndex != -1) {
+                List<String> leftTokens = initialTokens.subList(0, pipeIndex);
+                List<String> rightTokens = initialTokens.subList(pipeIndex + 1, initialTokens.size());
+                executePipeline(leftTokens, rightTokens, currentDirectory);
+                continue;
+            }
+
             // Parse for Output Redirection (Stdout & Stderr)
             RedirectionInfo redirInfo = extractRedirection(initialTokens);
             List<String> commandParts = redirInfo.commandTokens;
@@ -300,6 +308,56 @@ public class Main {
             }
         } else {
             System.out.println(output);
+        }
+    }
+
+    private static void executePipeline(List<String> leftTokens, List<String> rightTokens, Path currentDirectory) {
+        if (leftTokens.isEmpty() || rightTokens.isEmpty()) return;
+        
+        String leftCmd = leftTokens.get(0);
+        String rightCmd = rightTokens.get(0);
+        String leftExec = findExecutable(leftCmd);
+        String rightExec = findExecutable(rightCmd);
+        
+        if (leftExec == null) {
+            System.out.println(leftCmd + ": command not found");
+            return;
+        }
+        if (rightExec == null) {
+            System.out.println(rightCmd + ": command not found");
+            return;
+        }
+        
+        try {
+            ProcessBuilder leftPB = new ProcessBuilder(leftTokens);
+            leftPB.directory(currentDirectory.toFile());
+            leftPB.redirectError(ProcessBuilder.Redirect.INHERIT);
+            
+            Process leftProcess = leftPB.start();
+
+            ProcessBuilder rightPB = new ProcessBuilder(rightTokens);
+            rightPB.directory(currentDirectory.toFile());
+            rightPB.redirectError(ProcessBuilder.Redirect.INHERIT);
+            rightPB.redirectOutput(ProcessBuilder.Redirect.INHERIT);
+            
+            Process rightProcess = rightPB.start();
+
+            Thread pipeThread = new Thread(() -> {
+                try (
+                    java.io.InputStream in = leftProcess.getInputStream();
+                    java.io.OutputStream out = rightProcess.getOutputStream()
+                ) {
+                    in.transferTo(out);
+                } catch (java.io.IOException ignored) {}
+            });
+            pipeThread.start();
+
+            leftProcess.waitFor();
+            rightProcess.getOutputStream().close();
+            pipeThread.join();
+            rightProcess.waitFor();
+        } catch (Exception e) {
+            // Ignore gracefully
         }
     }
 
