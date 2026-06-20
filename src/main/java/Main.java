@@ -84,16 +84,27 @@ public class Main {
         StringBuilder currentToken = new StringBuilder();
         boolean inSingleQuotes = false;
         boolean inDoubleQuotes = false;
-        boolean escaping = false;
+        boolean escapingOutsideQuotes = false;
+        boolean escapingInsideDoubleQuotes = false;
         
         for (int i = 0; i < input.length(); i++) {
             char c = input.charAt(i);
             
-            if (escaping) {
+            if (escapingOutsideQuotes) {
                 currentToken.append(c);
-                escaping = false;
+                escapingOutsideQuotes = false;
+            } else if (escapingInsideDoubleQuotes) {
+                if (c == '"' || c == '\\') {
+                    currentToken.append(c);
+                } else {
+                    currentToken.append('\\');
+                    currentToken.append(c);
+                }
+                escapingInsideDoubleQuotes = false;
+            } else if (inDoubleQuotes && c == '\\') {
+                escapingInsideDoubleQuotes = true;
             } else if (!inSingleQuotes && !inDoubleQuotes && c == '\\') {
-                escaping = true;
+                escapingOutsideQuotes = true;
             } else if (c == '\'' && !inDoubleQuotes) {
                 inSingleQuotes = !inSingleQuotes;
             } else if (c == '"' && !inSingleQuotes) {
@@ -109,7 +120,7 @@ public class Main {
         }
         
         // Append a trailing backslash if it was the last character
-        if (escaping) {
+        if (escapingOutsideQuotes || escapingInsideDoubleQuotes) {
             currentToken.append('\\');
         }
         
