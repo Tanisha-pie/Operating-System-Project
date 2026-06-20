@@ -25,6 +25,21 @@ public class Main {
         }
     }
 
+    static class Job {
+        int jobId;
+        Process process;
+        List<String> commandTokens;
+
+        Job(int jobId, Process process, List<String> commandTokens) {
+            this.jobId = jobId;
+            this.process = process;
+            this.commandTokens = commandTokens;
+        }
+    }
+
+    private static List<Job> jobs = new ArrayList<>();
+    private static int nextJobId = 1;
+
     public static void main(String[] args) throws Exception {
         Set<String> builtins = Set.of("echo", "exit", "type", "pwd", "cd", "jobs");
         Path currentDirectory = Path.of("").toAbsolutePath();
@@ -47,6 +62,15 @@ public class Main {
             if (commandParts.isEmpty()) {
                 continue;
             }
+
+            // Parse for Background Execution
+            boolean background = false;
+            if (commandParts.get(commandParts.size() - 1).equals("&")) {
+                background = true;
+                commandParts.remove(commandParts.size() - 1);
+            }
+
+            if (commandParts.isEmpty()) continue;
             
             String command = commandParts.get(0);
             
@@ -108,7 +132,7 @@ public class Main {
                 if (redirInfo.stderrFile != null) createEmptyFile(redirInfo.stderrFile, redirInfo.appendStderr, currentDirectory);
             } else {
                 // External Command Execution
-                executeExternalCommand(commandParts, currentDirectory, redirInfo);
+                executeExternalCommand(commandParts, currentDirectory, redirInfo, background);
             }
         }
     }
@@ -271,7 +295,7 @@ public class Main {
         return tokens;
     }
 
-    private static void executeExternalCommand(List<String> commandParts, Path currentDirectory, RedirectionInfo redirInfo) {
+    private static void executeExternalCommand(List<String> commandParts, Path currentDirectory, RedirectionInfo redirInfo, boolean background) {
         String commandName = commandParts.get(0);
         String execPath = findExecutable(commandName);
         if (execPath != null) {
@@ -313,7 +337,14 @@ public class Main {
                 }
                 
                 Process process = processBuilder.start();
-                process.waitFor();
+                
+                if (background) {
+                    int jobId = nextJobId++;
+                    jobs.add(new Job(jobId, process, new ArrayList<>(commandParts)));
+                    System.out.println("[" + jobId + "] " + process.pid());
+                } else {
+                    process.waitFor();
+                }
             } catch (Exception e) {
                 // Ignore gracefully
             }
