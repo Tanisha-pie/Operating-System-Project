@@ -9,8 +9,14 @@ public class Main {
             if (!scanner.hasNextLine()) break;
             String input = scanner.nextLine();
             
-            if (input.equals("exit") || input.startsWith("exit ")) {
+            String[] parts = input.split(" ", 2);
+            String command = parts[0];
+            String args = parts.length > 1 ? parts[1] : "";
+
+            if (command.equals("exit")) {
                 System.exit(0);
+            } else if (command.equals("echo")) {
+                System.out.println(args);
             } else {
                 System.out.println(input + ": command not found");
             }
