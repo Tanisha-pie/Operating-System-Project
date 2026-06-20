@@ -40,7 +40,11 @@ public class Main {
     }
 
     private static List<Job> jobs = new ArrayList<>();
-    private static int nextJobId = 1;
+
+    private static int allocateJobId() {
+        if (jobs.isEmpty()) return 1;
+        return jobs.stream().mapToInt(job -> job.jobId).max().orElse(0) + 1;
+    }
 
     public static void main(String[] args) throws Exception {
         Set<String> builtins = Set.of("echo", "exit", "type", "pwd", "cd", "jobs");
@@ -375,7 +379,7 @@ public class Main {
                 Process process = processBuilder.start();
                 
                 if (background) {
-                    int jobId = nextJobId++;
+                    int jobId = allocateJobId();
                     jobs.add(new Job(jobId, process, new ArrayList<>(commandParts), originalInput));
                     System.out.println("[" + jobId + "] " + process.pid());
                 } else {
