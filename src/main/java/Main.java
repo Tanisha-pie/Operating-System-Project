@@ -14,12 +14,14 @@ public class Main {
         String stdoutFile;
         boolean appendStdout;
         String stderrFile;
+        boolean appendStderr;
 
-        RedirectionInfo(List<String> commandTokens, String stdoutFile, boolean appendStdout, String stderrFile) {
+        RedirectionInfo(List<String> commandTokens, String stdoutFile, boolean appendStdout, String stderrFile, boolean appendStderr) {
             this.commandTokens = commandTokens;
             this.stdoutFile = stdoutFile;
             this.appendStdout = appendStdout;
             this.stderrFile = stderrFile;
+            this.appendStderr = appendStderr;
         }
     }
 
@@ -60,11 +62,11 @@ public class Main {
             } else if (command.equals("echo")) {
                 printStandardOutput(arguments, redirInfo.stdoutFile, redirInfo.appendStdout, currentDirectory);
                 if (redirInfo.stderrFile != null) {
-                    createEmptyFile(redirInfo.stderrFile, false, currentDirectory); // stderr is always overwrite for now
+                    createEmptyFile(redirInfo.stderrFile, redirInfo.appendStderr, currentDirectory);
                 }
             } else if (command.equals("pwd")) {
                 printStandardOutput(currentDirectory.toString(), redirInfo.stdoutFile, redirInfo.appendStdout, currentDirectory);
-                if (redirInfo.stderrFile != null) createEmptyFile(redirInfo.stderrFile, false, currentDirectory);
+                if (redirInfo.stderrFile != null) createEmptyFile(redirInfo.stderrFile, redirInfo.appendStderr, currentDirectory);
             } else if (command.equals("cd")) {
                 // Tilde Expansion
                 if (arguments.startsWith("~")) {
@@ -84,9 +86,9 @@ public class Main {
 
                 if (Files.exists(resolvedPath) && Files.isDirectory(resolvedPath)) {
                     currentDirectory = resolvedPath;
-                    if (redirInfo.stderrFile != null) createEmptyFile(redirInfo.stderrFile, false, currentDirectory);
+                    if (redirInfo.stderrFile != null) createEmptyFile(redirInfo.stderrFile, redirInfo.appendStderr, currentDirectory);
                 } else {
-                    printStandardError("cd: " + arguments + ": No such file or directory", redirInfo.stderrFile, currentDirectory);
+                    printStandardError("cd: " + arguments + ": No such file or directory", redirInfo.stderrFile, redirInfo.appendStderr, currentDirectory);
                 }
                 
                 if (redirInfo.stdoutFile != null) createEmptyFile(redirInfo.stdoutFile, redirInfo.appendStdout, currentDirectory);
@@ -101,7 +103,7 @@ public class Main {
                         System.out.println(arguments + ": not found"); 
                     }
                 }
-                if (redirInfo.stderrFile != null) createEmptyFile(redirInfo.stderrFile, false, currentDirectory);
+                if (redirInfo.stderrFile != null) createEmptyFile(redirInfo.stderrFile, redirInfo.appendStderr, currentDirectory);
             } else {
                 // External Command Execution
                 executeExternalCommand(commandParts, currentDirectory, redirInfo);
@@ -113,6 +115,7 @@ public class Main {
         String stdoutFile = null;
         boolean appendStdout = false;
         String stderrFile = null;
+        boolean appendStderr = false;
         
         for (int i = 0; i < tokens.size(); i++) {
             String token = tokens.get(i);
@@ -135,6 +138,15 @@ public class Main {
             } else if (token.equals("2>")) {
                 if (i + 1 < tokens.size()) {
                     stderrFile = tokens.get(i + 1);
+                    appendStderr = false;
+                    tokens.remove(i);
+                    tokens.remove(i);
+                    i--; // adjust loop index
+                }
+            } else if (token.equals("2>>")) {
+                if (i + 1 < tokens.size()) {
+                    stderrFile = tokens.get(i + 1);
+                    appendStderr = true;
                     tokens.remove(i);
                     tokens.remove(i);
                     i--; // adjust loop index
@@ -142,7 +154,7 @@ public class Main {
             }
         }
         
-        return new RedirectionInfo(tokens, stdoutFile, appendStdout, stderrFile);
+        return new RedirectionInfo(tokens, stdoutFile, appendStdout, stderrFile, appendStderr);
     }
 
     private static void createEmptyFile(String file, boolean append, Path currentDirectory) {
@@ -183,7 +195,7 @@ public class Main {
         }
     }
 
-    private static void printStandardError(String output, String errorFile, Path currentDirectory) {
+    private static void printStandardError(String output, String errorFile, boolean append, Path currentDirectory) {
         if (errorFile != null) {
             Path errPath = Path.of(errorFile);
             if (!errPath.isAbsolute()) {
@@ -193,7 +205,11 @@ public class Main {
                 if (errPath.getParent() != null) {
                     Files.createDirectories(errPath.getParent());
                 }
-                Files.writeString(errPath, output + "\n", StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
+                if (append) {
+                    Files.writeString(errPath, output + "\n", StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+                } else {
+                    Files.writeString(errPath, output + "\n", StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
+                }
             } catch (Exception e) {
                 System.out.println("shell: " + e.getMessage());
             }
@@ -284,7 +300,12 @@ public class Main {
                     Path errPath = Path.of(redirInfo.stderrFile);
                     if (!errPath.isAbsolute()) errPath = currentDirectory.resolve(redirInfo.stderrFile).normalize();
                     if (errPath.getParent() != null) Files.createDirectories(errPath.getParent());
-                    processBuilder.redirectError(errPath.toFile());
+                    
+                    if (redirInfo.appendStderr) {
+                        processBuilder.redirectError(ProcessBuilder.Redirect.appendTo(errPath.toFile()));
+                    } else {
+                        processBuilder.redirectError(errPath.toFile());
+                    }
                 } else {
                     processBuilder.redirectError(ProcessBuilder.Redirect.INHERIT);
                 }
@@ -295,7 +316,7 @@ public class Main {
                 // Ignore gracefully
             }
         } else {
-            printStandardError(commandName + ": command not found", redirInfo.stderrFile, currentDirectory);
+            printStandardError(commandName + ": command not found", redirInfo.stderrFile, redirInfo.appendStderr, currentDirectory);
         }
     }
 
