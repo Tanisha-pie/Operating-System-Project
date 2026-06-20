@@ -83,6 +83,7 @@ public class Main {
         List<String> tokens = new ArrayList<>();
         StringBuilder currentToken = new StringBuilder();
         boolean inSingleQuotes = false;
+        boolean inDoubleQuotes = false;
         boolean escaping = false;
         
         for (int i = 0; i < input.length(); i++) {
@@ -91,11 +92,13 @@ public class Main {
             if (escaping) {
                 currentToken.append(c);
                 escaping = false;
-            } else if (!inSingleQuotes && c == '\\') {
+            } else if (!inSingleQuotes && !inDoubleQuotes && c == '\\') {
                 escaping = true;
-            } else if (c == '\'') {
+            } else if (c == '\'' && !inDoubleQuotes) {
                 inSingleQuotes = !inSingleQuotes;
-            } else if (Character.isWhitespace(c) && !inSingleQuotes) {
+            } else if (c == '"' && !inSingleQuotes) {
+                inDoubleQuotes = !inDoubleQuotes;
+            } else if (Character.isWhitespace(c) && !inSingleQuotes && !inDoubleQuotes) {
                 if (currentToken.length() > 0) {
                     tokens.add(currentToken.toString());
                     currentToken.setLength(0); // clear the builder
