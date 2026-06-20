@@ -344,39 +344,58 @@ public class Main {
                     java.io.InputStream in = leftProcess.getInputStream();
                     java.io.OutputStream out = rightProcess.getOutputStream()
                 ) {
-                    in.transferTo(out);
-                    out.flush();
+                    byte[] buffer = new byte[8192];
+                    int n;
+                    while ((n = in.read(buffer)) != -1) {
+                        out.write(buffer, 0, n);
+                        out.flush();
+                    }
                 } catch (java.io.IOException ignored) {}
             });
             pipeThread.start();
 
             Thread outThread = new Thread(() -> {
                 try (java.io.InputStream in = rightProcess.getInputStream()) {
-                    in.transferTo(System.out);
-                    System.out.flush();
+                    byte[] buffer = new byte[8192];
+                    int n;
+                    while ((n = in.read(buffer)) != -1) {
+                        System.out.write(buffer, 0, n);
+                        System.out.flush();
+                    }
                 } catch (java.io.IOException ignored) {}
             });
             outThread.start();
 
             Thread rightErrThread = new Thread(() -> {
                 try (java.io.InputStream in = rightProcess.getErrorStream()) {
-                    in.transferTo(System.err);
-                    System.err.flush();
+                    byte[] buffer = new byte[8192];
+                    int n;
+                    while ((n = in.read(buffer)) != -1) {
+                        System.err.write(buffer, 0, n);
+                        System.err.flush();
+                    }
                 } catch (java.io.IOException ignored) {}
             });
             rightErrThread.start();
 
             Thread leftErrThread = new Thread(() -> {
                 try (java.io.InputStream in = leftProcess.getErrorStream()) {
-                    in.transferTo(System.err);
-                    System.err.flush();
+                    byte[] buffer = new byte[8192];
+                    int n;
+                    while ((n = in.read(buffer)) != -1) {
+                        System.err.write(buffer, 0, n);
+                        System.err.flush();
+                    }
                 } catch (java.io.IOException ignored) {}
             });
             leftErrThread.start();
 
-            leftProcess.waitFor();
-            pipeThread.join();
             rightProcess.waitFor();
+            
+            if (leftProcess.isAlive()) {
+                leftProcess.destroy();
+            }
+            
             outThread.join();
         } catch (Exception e) {
             // Ignore gracefully
