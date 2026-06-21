@@ -128,6 +128,10 @@ public class Main {
         }
     }
 
+    private static boolean isBuiltin(String command) {
+        return Set.of("echo", "exit", "type", "pwd", "cd", "jobs").contains(command);
+    }
+
     private static boolean executeBuiltin(List<String> commandParts, java.io.InputStream in, java.io.OutputStream out, java.io.OutputStream err) {
         if (commandParts.isEmpty()) return false;
         String command = commandParts.get(0);
