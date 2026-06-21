@@ -69,11 +69,19 @@ public class Main {
             List<String> initialTokens = tokenize(input);
             if (initialTokens.isEmpty()) continue;
 
-            int pipeIndex = initialTokens.indexOf("|");
-            if (pipeIndex != -1) {
-                List<String> leftTokens = initialTokens.subList(0, pipeIndex);
-                List<String> rightTokens = initialTokens.subList(pipeIndex + 1, initialTokens.size());
-                executePipeline(leftTokens, rightTokens);
+            if (initialTokens.contains("|")) {
+                List<List<String>> stages = new ArrayList<>();
+                List<String> currentStage = new ArrayList<>();
+                for (String token : initialTokens) {
+                    if (token.equals("|")) {
+                        stages.add(currentStage);
+                        currentStage = new ArrayList<>();
+                    } else {
+                        currentStage.add(token);
+                    }
+                }
+                stages.add(currentStage);
+                executePipeline(stages);
                 continue;
             }
 
@@ -178,207 +186,130 @@ public class Main {
         return true;
     }
 
-    private static void executePipeline(List<String> leftTokens, List<String> rightTokens) {
-        if (leftTokens.isEmpty() || rightTokens.isEmpty()) return;
-        
-        String leftCmd = leftTokens.get(0);
-        String rightCmd = rightTokens.get(0);
-        
-        Set<String> builtins = Set.of("echo", "exit", "type", "pwd", "cd", "jobs");
-        boolean leftIsBuiltin = builtins.contains(leftCmd);
-        boolean rightIsBuiltin = builtins.contains(rightCmd);
-        
-        String leftExec = leftIsBuiltin ? null : findExecutable(leftCmd);
-        String rightExec = rightIsBuiltin ? null : findExecutable(rightCmd);
-        
-        if (!leftIsBuiltin && leftExec == null) {
-            System.out.println(leftCmd + ": command not found");
-            return;
-        }
-        if (!rightIsBuiltin && rightExec == null) {
-            System.out.println(rightCmd + ": command not found");
-            return;
-        }
-        
+    private static void pump(java.io.InputStream in, java.io.OutputStream out) {
         try {
-            if (!leftIsBuiltin && !rightIsBuiltin) {
-                // 1. external | external
-                ProcessBuilder leftPB = new ProcessBuilder(leftTokens);
-                leftPB.directory(currentDirectory.toFile());
-                Process leftProcess = leftPB.start();
-
-                ProcessBuilder rightPB = new ProcessBuilder(rightTokens);
-                rightPB.directory(currentDirectory.toFile());
-                Process rightProcess = rightPB.start();
-
-                Thread pipeThread = new Thread(() -> {
-                    try (
-                        java.io.InputStream in = leftProcess.getInputStream();
-                        java.io.OutputStream out = rightProcess.getOutputStream()
-                    ) {
-                        byte[] buffer = new byte[8192];
-                        int n;
-                        while ((n = in.read(buffer)) != -1) {
-                            out.write(buffer, 0, n);
-                            out.flush();
-                        }
-                    } catch (java.io.IOException ignored) {}
-                });
-                pipeThread.start();
-
-                Thread outThread = new Thread(() -> {
-                    try (java.io.InputStream in = rightProcess.getInputStream()) {
-                        byte[] buffer = new byte[8192];
-                        int n;
-                        while ((n = in.read(buffer)) != -1) {
-                            System.out.write(buffer, 0, n);
-                            System.out.flush();
-                        }
-                    } catch (java.io.IOException ignored) {}
-                });
-                outThread.start();
-
-                Thread rightErrThread = new Thread(() -> {
-                    try (java.io.InputStream in = rightProcess.getErrorStream()) {
-                        byte[] buffer = new byte[8192];
-                        int n;
-                        while ((n = in.read(buffer)) != -1) {
-                            System.err.write(buffer, 0, n);
-                            System.err.flush();
-                        }
-                    } catch (java.io.IOException ignored) {}
-                });
-                rightErrThread.start();
-
-                Thread leftErrThread = new Thread(() -> {
-                    try (java.io.InputStream in = leftProcess.getErrorStream()) {
-                        byte[] buffer = new byte[8192];
-                        int n;
-                        while ((n = in.read(buffer)) != -1) {
-                            System.err.write(buffer, 0, n);
-                            System.err.flush();
-                        }
-                    } catch (java.io.IOException ignored) {}
-                });
-                leftErrThread.start();
-
-                rightProcess.waitFor();
-                if (leftProcess.isAlive()) leftProcess.destroy();
-                outThread.join();
-
-            } else if (leftIsBuiltin && !rightIsBuiltin) {
-                // 2. builtin | external
-                java.io.PipedOutputStream pos = new java.io.PipedOutputStream();
-                java.io.PipedInputStream pis = new java.io.PipedInputStream(pos);
-
-                ProcessBuilder rightPB = new ProcessBuilder(rightTokens);
-                rightPB.directory(currentDirectory.toFile());
-                Process rightProcess = rightPB.start();
-
-                Thread pipeThread = new Thread(() -> {
-                    try (
-                        java.io.InputStream in = pis;
-                        java.io.OutputStream out = rightProcess.getOutputStream()
-                    ) {
-                        byte[] buffer = new byte[8192];
-                        int n;
-                        while ((n = in.read(buffer)) != -1) {
-                            out.write(buffer, 0, n);
-                            out.flush();
-                        }
-                    } catch (java.io.IOException ignored) {}
-                });
-                pipeThread.start();
-
-                Thread builtinThread = new Thread(() -> {
-                    executeBuiltin(leftTokens, System.in, pos, System.err);
-                    try { pos.close(); } catch (Exception ignored) {}
-                });
-                builtinThread.start();
-
-                Thread outThread = new Thread(() -> {
-                    try (java.io.InputStream in = rightProcess.getInputStream()) {
-                        byte[] buffer = new byte[8192];
-                        int n;
-                        while ((n = in.read(buffer)) != -1) {
-                            System.out.write(buffer, 0, n);
-                            System.out.flush();
-                        }
-                    } catch (java.io.IOException ignored) {}
-                });
-                outThread.start();
-
-                Thread errThread = new Thread(() -> {
-                    try (java.io.InputStream in = rightProcess.getErrorStream()) {
-                        byte[] buffer = new byte[8192];
-                        int n;
-                        while ((n = in.read(buffer)) != -1) {
-                            System.err.write(buffer, 0, n);
-                            System.err.flush();
-                        }
-                    } catch (java.io.IOException ignored) {}
-                });
-                errThread.start();
-
-                rightProcess.waitFor();
-                outThread.join();
-
-            } else if (!leftIsBuiltin && rightIsBuiltin) {
-                // 3. external | builtin
-                ProcessBuilder leftPB = new ProcessBuilder(leftTokens);
-                leftPB.directory(currentDirectory.toFile());
-                Process leftProcess = leftPB.start();
-
-                java.io.InputStream externalStdout = leftProcess.getInputStream();
-
-                Thread drainThread = new Thread(() -> {
-                    try {
-                        byte[] buffer = new byte[8192];
-                        while (externalStdout.read(buffer) != -1) {}
-                    } catch (Exception ignored) {}
-                });
-                drainThread.start();
-
-                Thread builtinThread = new Thread(() -> {
-                    executeBuiltin(rightTokens, externalStdout, System.out, System.err);
-                });
-                builtinThread.start();
-
-                Thread leftErrThread = new Thread(() -> {
-                    try (java.io.InputStream in = leftProcess.getErrorStream()) {
-                        byte[] buffer = new byte[8192];
-                        int n;
-                        while ((n = in.read(buffer)) != -1) {
-                            System.err.write(buffer, 0, n);
-                            System.err.flush();
-                        }
-                    } catch (java.io.IOException ignored) {}
-                });
-                leftErrThread.start();
-
-                builtinThread.join();
-                leftProcess.waitFor();
-
-            } else {
-                // 4. builtin | builtin
-                java.io.PipedOutputStream pos = new java.io.PipedOutputStream();
-                java.io.PipedInputStream pis = new java.io.PipedInputStream(pos);
-
-                Thread leftBuiltinThread = new Thread(() -> {
-                    executeBuiltin(leftTokens, System.in, pos, System.err);
-                    try { pos.close(); } catch (Exception ignored) {}
-                });
-
-                Thread rightBuiltinThread = new Thread(() -> {
-                    executeBuiltin(rightTokens, pis, System.out, System.err);
-                });
-
-                leftBuiltinThread.start();
-                rightBuiltinThread.start();
-
-                leftBuiltinThread.join();
-                rightBuiltinThread.join();
+            byte[] buffer = new byte[8192];
+            int n;
+            while ((n = in.read(buffer)) != -1) {
+                out.write(buffer, 0, n);
+                out.flush();
             }
+        } catch (java.io.IOException ignored) {}
+    }
+
+    private static void executePipeline(List<List<String>> stages) {
+        java.io.InputStream currentInput = System.in;
+        List<Thread> pipelineThreads = new ArrayList<>();
+        List<Process> externalProcesses = new ArrayList<>();
+        
+        for (List<String> stageTokens : stages) {
+            if (stageTokens.isEmpty()) return;
+            String cmd = stageTokens.get(0);
+            if (!isBuiltin(cmd) && findExecutable(cmd) == null) {
+                System.out.println(cmd + ": command not found");
+                return;
+            }
+        }
+
+        try {
+            Process finalProcess = null;
+            Thread finalThread = null;
+            boolean lastIsExternal = false;
+
+            for (int i = 0; i < stages.size(); i++) {
+                List<String> stageTokens = stages.get(i);
+                boolean isLastStage = (i == stages.size() - 1);
+                boolean isBuiltin = isBuiltin(stageTokens.get(0));
+
+                java.io.OutputStream currentOutput;
+                java.io.InputStream nextInput = null;
+
+                if (isLastStage) {
+                    currentOutput = System.out;
+                } else {
+                    java.io.PipedOutputStream pos = new java.io.PipedOutputStream();
+                    nextInput = new java.io.PipedInputStream(pos);
+                    currentOutput = pos;
+                }
+
+                if (isBuiltin) {
+                    java.io.InputStream finalIn = currentInput;
+                    java.io.OutputStream finalOut = currentOutput;
+                    
+                    Thread builtinThread = new Thread(() -> {
+                        Thread drainThread = new Thread(() -> {
+                            try {
+                                byte[] buffer = new byte[8192];
+                                while (finalIn.read(buffer) != -1) {}
+                            } catch (Exception ignored) {}
+                        });
+                        drainThread.start();
+                        
+                        executeBuiltin(stageTokens, finalIn, finalOut, System.err);
+                        
+                        if (!isLastStage) {
+                            try { finalOut.close(); } catch (Exception ignored) {}
+                        }
+                    });
+                    builtinThread.start();
+                    pipelineThreads.add(builtinThread);
+
+                    if (isLastStage) {
+                        finalThread = builtinThread;
+                        lastIsExternal = false;
+                    }
+                } else {
+                    ProcessBuilder pb = new ProcessBuilder(stageTokens);
+                    pb.directory(currentDirectory.toFile());
+                    Process p = pb.start();
+                    externalProcesses.add(p);
+                    
+                    java.io.InputStream finalIn = currentInput;
+                    java.io.OutputStream pIn = p.getOutputStream();
+                    Thread pumpIn = new Thread(() -> {
+                        pump(finalIn, pIn);
+                        try { pIn.close(); } catch (Exception ignored) {}
+                    });
+                    pumpIn.start();
+                    pipelineThreads.add(pumpIn);
+                    
+                    java.io.OutputStream finalOut = currentOutput;
+                    java.io.InputStream pOut = p.getInputStream();
+                    Thread pumpOut = new Thread(() -> {
+                        pump(pOut, finalOut);
+                        if (!isLastStage) {
+                            try { finalOut.close(); } catch (Exception ignored) {}
+                        }
+                    });
+                    pumpOut.start();
+                    pipelineThreads.add(pumpOut);
+                    
+                    Thread errThread = new Thread(() -> {
+                        pump(p.getErrorStream(), System.err);
+                    });
+                    errThread.start();
+                    pipelineThreads.add(errThread);
+
+                    if (isLastStage) {
+                        finalProcess = p;
+                        lastIsExternal = true;
+                    }
+                }
+
+                currentInput = nextInput;
+            }
+
+            if (lastIsExternal && finalProcess != null) {
+                finalProcess.waitFor();
+            } else if (!lastIsExternal && finalThread != null) {
+                finalThread.join();
+            }
+            
+            for (Process p : externalProcesses) {
+                if (p.isAlive()) p.destroy();
+            }
+            
+            for (Thread t : pipelineThreads) t.join();
 
         } catch (Exception e) {}
     }
