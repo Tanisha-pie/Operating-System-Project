@@ -335,10 +335,16 @@ public class Main {
 
     private static void refreshJobStatuses() {
         for (Job job : jobs) {
-            if (!job.process.isAlive()) {
-                job.status = JobStatus.DONE;
-            } else {
-                job.status = JobStatus.RUNNING;
+            if (job.status == JobStatus.RUNNING) {
+                try {
+                    if (job.process.waitFor(10, java.util.concurrent.TimeUnit.MILLISECONDS)) {
+                        job.status = JobStatus.DONE;
+                    } else if (!job.process.isAlive()) {
+                        job.status = JobStatus.DONE;
+                    }
+                } catch (Exception e) {
+                    if (!job.process.isAlive()) job.status = JobStatus.DONE;
+                }
             }
         }
     }
@@ -361,7 +367,7 @@ public class Main {
                 else if (job == previousJob) marker = '-';
 
                 if (job.status == JobStatus.DONE) {
-                    out.write(String.format("[%d]%c  %-24s%s%n", job.jobId, marker, "Done", formatDoneCommand(job)).getBytes());
+                    out.write(String.format("[%d]%c  %-24s%s%n", job.jobId, marker, "Done", job.commandLine).getBytes());
                 } else if (printRunning) {
                     out.write(String.format("[%d]%c  %-24s%s%n", job.jobId, marker, "Running", job.commandLine).getBytes());
                 }
@@ -370,14 +376,6 @@ public class Main {
         } catch (Exception ignored) {}
 
         jobs.removeAll(completedJobs);
-    }
-
-    private static String formatDoneCommand(Job job) {
-        String cmd = job.commandLine;
-        if (cmd.endsWith("&")) {
-            cmd = cmd.substring(0, cmd.lastIndexOf('&')).trim();
-        }
-        return cmd;
     }
 
     private static RedirectionInfo extractRedirection(List<String> tokens) {
@@ -538,7 +536,11 @@ public class Main {
                 
                 if (background) {
                     int jobId = allocateJobId();
-                    jobs.add(new Job(jobId, process, new ArrayList<>(commandParts), originalInput));
+                    String cleanInput = originalInput;
+                    if (cleanInput.endsWith("&")) {
+                        cleanInput = cleanInput.substring(0, cleanInput.lastIndexOf('&')).trim();
+                    }
+                    jobs.add(new Job(jobId, process, new ArrayList<>(commandParts), cleanInput));
                     System.out.println("[" + jobId + "] " + process.pid());
                 } else {
                     process.waitFor();
