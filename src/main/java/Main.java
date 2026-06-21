@@ -197,8 +197,9 @@ public class Main {
             while ((n = in.read(buffer)) != -1) {
                 out.write(buffer, 0, n);
                 out.flush();
+                if (Thread.currentThread().isInterrupted()) break;
             }
-        } catch (java.io.IOException ignored) {}
+        } catch (Exception ignored) {}
     }
 
     private static void executePipeline(List<List<String>> stages) {
@@ -218,6 +219,8 @@ public class Main {
         try {
             Process finalProcess = null;
             Thread finalThread = null;
+            Thread lastPumpOut = null;
+            Thread lastErrThread = null;
             boolean lastIsExternal = false;
 
             for (int i = 0; i < stages.size(); i++) {
@@ -225,39 +228,39 @@ public class Main {
                 boolean isLastStage = (i == stages.size() - 1);
                 boolean isBuiltin = isBuiltin(stageTokens.get(0));
 
-                java.io.OutputStream currentOutput;
-                java.io.InputStream nextInput = null;
-
-                if (isLastStage) {
-                    currentOutput = System.out;
-                } else {
-                    java.io.PipedOutputStream pos = new java.io.PipedOutputStream();
-                    nextInput = new java.io.PipedInputStream(pos);
-                    currentOutput = pos;
-                }
-
                 if (isBuiltin) {
+                    java.io.PipedOutputStream pos = new java.io.PipedOutputStream();
+                    java.io.PipedInputStream pis = new java.io.PipedInputStream(pos);
+                    
                     java.io.InputStream finalIn = currentInput;
-                    java.io.OutputStream finalOut = currentOutput;
+                    java.io.OutputStream finalOut = isLastStage ? System.out : pos;
                     
                     Thread builtinThread = new Thread(() -> {
-                        Thread drainThread = new Thread(() -> {
-                            try {
-                                byte[] buffer = new byte[8192];
-                                while (finalIn.read(buffer) != -1) {}
-                            } catch (Exception ignored) {}
-                        });
-                        drainThread.start();
+                        Thread drainThread = null;
+                        if (finalIn != System.in) {
+                            drainThread = new Thread(() -> {
+                                try {
+                                    byte[] buffer = new byte[8192];
+                                    while (finalIn.read(buffer) != -1) {
+                                        if (Thread.currentThread().isInterrupted()) break;
+                                    }
+                                } catch (Exception ignored) {}
+                            });
+                            drainThread.start();
+                        }
                         
                         executeBuiltin(stageTokens, finalIn, finalOut, System.err);
                         
                         if (!isLastStage) {
                             try { finalOut.close(); } catch (Exception ignored) {}
                         }
+                        if (drainThread != null) drainThread.interrupt();
                     });
                     builtinThread.start();
                     pipelineThreads.add(builtinThread);
 
+                    currentInput = isLastStage ? null : pis;
+                    
                     if (isLastStage) {
                         finalThread = builtinThread;
                         lastIsExternal = false;
@@ -265,55 +268,67 @@ public class Main {
                 } else {
                     ProcessBuilder pb = new ProcessBuilder(stageTokens);
                     pb.directory(currentDirectory.toFile());
+                    
+                    if (currentInput == System.in) {
+                        pb.redirectInput(ProcessBuilder.Redirect.INHERIT);
+                    }
+                    
                     Process p = pb.start();
                     externalProcesses.add(p);
                     
-                    java.io.InputStream finalIn = currentInput;
-                    java.io.OutputStream pIn = p.getOutputStream();
-                    Thread pumpIn = new Thread(() -> {
-                        pump(finalIn, pIn);
-                        try { pIn.close(); } catch (Exception ignored) {}
-                    });
-                    pumpIn.start();
-                    pipelineThreads.add(pumpIn);
-                    
-                    java.io.OutputStream finalOut = currentOutput;
-                    java.io.InputStream pOut = p.getInputStream();
-                    Thread pumpOut = new Thread(() -> {
-                        pump(pOut, finalOut);
-                        if (!isLastStage) {
-                            try { finalOut.close(); } catch (Exception ignored) {}
-                        }
-                    });
-                    pumpOut.start();
-                    pipelineThreads.add(pumpOut);
+                    if (currentInput != System.in) {
+                        java.io.InputStream finalIn = currentInput;
+                        java.io.OutputStream pIn = p.getOutputStream();
+                        Thread pumpIn = new Thread(() -> {
+                            pump(finalIn, pIn);
+                            try { pIn.close(); } catch (Exception ignored) {}
+                        });
+                        pumpIn.start();
+                        pipelineThreads.add(pumpIn);
+                    } else {
+                        try { p.getOutputStream().close(); } catch (Exception ignored) {}
+                    }
                     
                     Thread errThread = new Thread(() -> {
                         pump(p.getErrorStream(), System.err);
                     });
                     errThread.start();
-                    pipelineThreads.add(errThread);
 
                     if (isLastStage) {
+                        java.io.InputStream pOut = p.getInputStream();
+                        Thread pumpOut = new Thread(() -> {
+                            pump(pOut, System.out);
+                        });
+                        pumpOut.start();
+                        
+                        lastPumpOut = pumpOut;
+                        lastErrThread = errThread;
                         finalProcess = p;
                         lastIsExternal = true;
+                    } else {
+                        pipelineThreads.add(errThread);
                     }
+                    
+                    currentInput = isLastStage ? null : p.getInputStream();
                 }
-
-                currentInput = nextInput;
             }
 
             if (lastIsExternal && finalProcess != null) {
                 finalProcess.waitFor();
+                if (lastPumpOut != null) lastPumpOut.join();
+                if (lastErrThread != null) lastErrThread.join();
             } else if (!lastIsExternal && finalThread != null) {
                 finalThread.join();
             }
             
             for (Process p : externalProcesses) {
-                if (p.isAlive()) p.destroy();
+                if (p.isAlive()) p.destroyForcibly();
             }
             
-            for (Thread t : pipelineThreads) t.join();
+            for (Thread t : pipelineThreads) {
+                t.interrupt();
+                t.join(100);
+            }
 
         } catch (Exception e) {}
     }
